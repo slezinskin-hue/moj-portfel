@@ -9,6 +9,10 @@ import hashlib, re
 LINE_RE = re.compile(
     r"^(?P<sym>[A-Z0-9][A-Z0-9&\-._]*\.[A-Z]{2,3})(?P<star>\*)? (?P<name>.+?) (?P<isin>[A-Z]{2}[A-Z0-9]{9}\d) (?P<cur>[A-Z]{3}) "
     r"(?:(?P<typ>ETF|ETN|ETC) )?(?P<minv>\d+(?:\.\d+)?) (?P<minc>[A-Z]{3}) (?P<rest>.+)$")
+# Wiersz z symbolem i ISIN, ale BEZ waluty w dokumencie (np. MTRX.IL): waluty nie zgadujemy - symbol jest wykluczony i zgloszony jako
+# nierozstrzygniety, a nie blokuje wczytania calej specyfikacji (pozostale wiersze sa poprawne).
+NO_CURRENCY_RE = re.compile(
+    r"^(?P<sym>[A-Z0-9][A-Z0-9&\-._]*\.[A-Z]{2,3})\*? .+? [A-Z]{2}[A-Z0-9]{9}\d (?:(?:ETF|ETN|ETC) )?\d+(?:\.\d+)?(?: |$)")
 SYMBOL_START = re.compile(r"^[A-Z0-9][A-Z0-9&\-._]*\.[A-Z]{2,3}\*? ")
 
 
@@ -31,7 +35,7 @@ def parse_pages(pages):
     nie da sie go jednoznacznie zweryfikowac, wiec nie zgadujemy."""
     if "Specification Table Organised Market Instruments (OMI)" not in pages[0]:
         raise ValueError("To nie jest specyfikacja OMI XTB (brak naglowka na pierwszej stronie).")
-    rows, unparsed, seen, conflicting, done = [], [], {}, set(), False
+    rows, unparsed, seen, conflicting, unresolved, done = [], [], {}, set(), set(), False
     key = ("name", "isin", "currency", "type")
     for pno, text in enumerate(pages[1:], start=2):
         if done:
@@ -44,7 +48,12 @@ def parse_pages(pages):
                 continue
             m = LINE_RE.match(line)
             if not m:
-                unparsed.append((pno, line)); continue
+                nc = NO_CURRENCY_RE.match(line)
+                if nc:
+                    unresolved.add(nc["sym"])
+                else:
+                    unparsed.append((pno, line))
+                continue
             row = {"symbol": m["sym"], "name": m["name"].strip(), "isin": m["isin"], "currency": m["cur"],
                    "type": m["typ"] or "STOCK", "page": pno, "close_only": bool(m["star"])}
             if row["symbol"] in seen:
@@ -52,8 +61,8 @@ def parse_pages(pages):
                     conflicting.add(row["symbol"])
                 continue
             seen[row["symbol"]] = row; rows.append(row)
-    rows = [r for r in rows if r["symbol"] not in conflicting]
-    stats = {"rows": len(rows), "unparsed": len(unparsed), "conflicting_symbols": sorted(conflicting), "by_type": {}, "by_currency": {}}
+    rows = [r for r in rows if r["symbol"] not in conflicting and r["symbol"] not in unresolved]
+    stats = {"rows": len(rows), "unparsed": len(unparsed), "conflicting_symbols": sorted(conflicting), "unresolved_symbols": sorted(unresolved),"by_type": {}, "by_currency": {}}
     for r in rows:
         stats["by_type"][r["type"]] = stats["by_type"].get(r["type"], 0) + 1
         stats["by_currency"][r["currency"]] = stats["by_currency"].get(r["currency"], 0) + 1

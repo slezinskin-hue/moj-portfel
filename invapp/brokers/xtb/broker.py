@@ -116,7 +116,7 @@ def ensure_omi(conn, pages_provider=None, valid_from=None):
     execute_values(cur, """insert into broker_instrument_specs(broker_id,symbol,instrument_name,isin,currency,instrument_type,source_doc_name,source_doc_sha256,source_doc_url,valid_from)
                            values %s on conflict do nothing""",
                    [(broker, r["symbol"], r["name"], r["isin"], r["currency"], r["type"], name, sha, OMI_URL, valid_from or datetime.now(timezone.utc).date()) for r in rows], page_size=1000)
-    return {"loaded": len(rows), "conflicting": stats["conflicting_symbols"]}
+    return {"loaded": len(rows), "conflicting": stats["conflicting_symbols"], "unresolved": stats["unresolved_symbols"]}
 
 
 def apply_specs(conn):

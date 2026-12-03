@@ -38,6 +38,20 @@ class TestOmiParser(unittest.TestCase):
         rows, unp, st = p.parse_pages(pages("BAD.US Cos dziwnego bez isin i waluty\nOK.US Ok Inc US0000000009 USD 1 USD 15:30 - 22:00 Monday - Friday\n"))
         self.assertEqual(len(rows), 1); self.assertEqual(len(unp), 1); self.assertEqual(st["unparsed"], 1)
 
+    def test_row_without_currency_is_unresolved_not_guessed_and_does_not_block_the_rest(self):
+        # XTB (17.11.2026): MTRX.IL ma ISIN, ale dokument nie podaje waluty. Nie zgadujemy (ILS/ILA) - symbol wykluczony i zgloszony, reszta sie laduje.
+        rows, unp, st = p.parse_pages(pages(
+            "MTRX.IL Matrix IT Ltd IL0004450156 1 Monday - Friday\n"
+            "OK.US Ok Inc US0000000009 USD 1 USD 15:30 - 22:00 Monday - Friday\n"))
+        self.assertEqual([r["symbol"] for r in rows], ["OK.US"])
+        self.assertEqual(unp, []); self.assertEqual(st["unresolved_symbols"], ["MTRX.IL"]); self.assertEqual(st["unparsed"], 0)
+
+    def test_symbol_unresolved_in_one_row_is_excluded_even_if_another_row_has_currency(self):
+        rows, _, st = p.parse_pages(pages(
+            "MTRX.IL Matrix IT Ltd IL0004450156 ILS 1 ILS 09:00 - 17:30 Monday - Friday\n"
+            "MTRX.IL Matrix IT Ltd IL0004450156 1 Monday - Friday\n"))
+        self.assertEqual(rows, []); self.assertEqual(st["unresolved_symbols"], ["MTRX.IL"])
+
     def test_conflicting_symbol_is_excluded_and_reported(self):
         rows, unp, st = p.parse_pages(pages(
             "LB.US* CLOSE ONLY / LandBridge Co LLC US5149521008 USD 1 USD 15:30 - 22:00 Monday - Friday\n"
